@@ -1,0 +1,19 @@
+name = "landed-cost-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+API_VERSION = "v1"
+
+# Upstash Redis — set via `wrangler secret put` or dashboard, never commit real values
+# UPSTASH_REDIS_URL    = "https://your-instance.upstash.io"
+# UPSTASH_REDIS_TOKEN  = "your-token"
+
+[env.production]
+name = "landed-cost-api"
+vars = { API_VERSION = "v1" }
+
+[env.staging]
+name = "landed-cost-api-staging"
+vars = { API_VERSION = "v1" }

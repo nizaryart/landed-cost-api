@@ -1,0 +1,23 @@
+{
+  "_comment": "De minimis thresholds — value below which imports are duty-free. Source: Global Express Association, national customs authorities. Values in local currency unless noted.",
+  "US": { "duty_threshold": 800, "tax_threshold": 800, "currency": "USD", "notes": "Raised from $200 to $800 under Trade Facilitation and Trade Enforcement Act (2016)" },
+  "EU": { "duty_threshold": 150, "tax_threshold": 0, "currency": "EUR", "notes": "Duty de minimis €150. VAT applies from €0 since July 2021 (IOSS)" },
+  "GB": { "duty_threshold": 135, "tax_threshold": 0, "currency": "GBP", "notes": "VAT applies from £0 since Jan 2021. Duty de minimis £135" },
+  "CA": { "duty_threshold": 150, "tax_threshold": 40, "currency": "CAD", "notes": "CUSMA raised to C$150 for duty, C$40 for tax (2024)" },
+  "AU": { "duty_threshold": 1000, "tax_threshold": 0, "currency": "AUD", "notes": "Duty-free under A$1000. GST applies from A$0 since 2018" },
+  "JP": { "duty_threshold": 10000, "tax_threshold": 10000, "currency": "JPY", "notes": "¥10,000 (~US$67) for both duty and consumption tax" },
+  "CN": { "duty_threshold": 50, "tax_threshold": 50, "currency": "CNY", "notes": "Very low threshold; cross-border e-commerce zone rules may differ" },
+  "IN": { "duty_threshold": 0, "tax_threshold": 0, "currency": "INR", "notes": "No de minimis — duties and GST from first rupee" },
+  "BR": { "duty_threshold": 50, "tax_threshold": 0, "currency": "USD", "notes": "US$50 threshold for person-to-person shipments; commercial always dutiable" },
+  "MX": { "duty_threshold": 50, "tax_threshold": 50, "currency": "USD", "notes": "US$50 general de minimis" },
+  "KR": { "duty_threshold": 150, "tax_threshold": 150, "currency": "USD", "notes": "US$150 for most goods; US$200 from US under KORUS FTA" },
+  "SG": { "duty_threshold": 400, "tax_threshold": 400, "currency": "SGD", "notes": "GST relief for goods ≤S$400 imported by air/post" },
+  "AE": { "duty_threshold": 1000, "tax_threshold": 1000, "currency": "AED", "notes": "AED 1,000 de minimis for duty and VAT" },
+  "ZA": { "duty_threshold": 500, "tax_threshold": 500, "currency": "ZAR", "notes": "ZAR 500 for postal imports; commercial imports always dutiable" },
+  "NG": { "duty_threshold": 0, "tax_threshold": 0, "currency": "NGN", "notes": "No de minimis — all imports attract duty" },
+  "CH": { "duty_threshold": 5, "tax_threshold": 5, "currency": "CHF", "notes": "CHF 5 threshold on the duty/tax amount itself, not goods value" },
+  "NZ": { "duty_threshold": 1000, "tax_threshold": 0, "currency": "NZD", "notes": "No duty under NZ$1000. GST from NZ$0 since Dec 2019" },
+  "TH": { "duty_threshold": 1500, "tax_threshold": 1500, "currency": "THB", "notes": "THB 1,500 for postal/courier shipments" },
+  "NO": { "duty_threshold": 3000, "tax_threshold": 0, "currency": "NOK", "notes": "Duty-free under NOK 3,000. VAT from NOK 0 since April 2020 (VOEC)" },
+  "IL": { "duty_threshold": 75, "tax_threshold": 75, "currency": "USD", "notes": "US$75 for non-commercial personal imports" }
+}

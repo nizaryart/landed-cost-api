@@ -1,0 +1,231 @@
+================================================================================
+LANDED COST CALCULATOR API — TECHNICAL FLOW & DEPLOYMENT GUIDE
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+PART 1 — HOW THE API WORKS TECHNICALLY
+────────────────────────────────────────────────────────────────────────────────
+
+REQUEST LIFECYCLE
+─────────────────
+
+  [Browser / SDK / curl]
+        │
+        │  POST /v1/landed-cost   (X-RapidAPI-Key: user's key)
+        ▼
+  ┌─────────────────────┐
+  │   RapidAPI Gateway  │  ← validates the user's subscription,
+  │  (managed by Rapid) │    enforces their plan's rate limit,
+  └─────────────────────┘    handles billing and analytics
+        │
+        │  forwards request + adds header:
+        │  X-RapidAPI-Proxy-Secret: <shared secret>
+        │  X-RapidAPI-User: <subscriber's username>
+        │  X-RapidAPI-Subscription: <plan name>
+        ▼
+  ┌─────────────────────────────────────────────────────────────┐
+  │                  YOUR ORIGIN SERVER                         │
+  │                                                             │
+  │  1. rapidApiAuth middleware                                 │
+  │     ├── reads X-RapidAPI-Proxy-Secret from the request      │
+  │     ├── compares it to RAPIDAPI_PROXY_SECRET env var        │
+  │     └── rejects (401) if mismatch — blocks direct callers   │
+  │                                                             │
+  │  2. requestId middleware                                     │
+  │     └── generates a UUIDv7, attaches to context + response  │
+  │                                                             │
+  │  3. Zod validator (in the route)                            │
+  │     ├── parses + validates the JSON body                    │
+  │     └── returns 400 RFC-7807 error if any field is wrong    │
+  │                                                             │
+  │  4. Idempotency check (in the route)                        │
+  │     ├── if Idempotency-Key header present:                  │
+  │     │   SHA-256-hash the key → look up in-memory store      │
+  │     └── if found and not expired → replay cached response   │
+  │                                                             │
+  │  5. calculateLandedCost (service layer)                     │
+  │     a. Extract HS chapter (first 2 digits of hs_code)       │
+  │     b. Look up duty rate  → src/data/duty-rates.json        │
+  │     c. Fetch live ECB rates via Frankfurter API             │
+  │        (https://api.frankfurter.app/latest?from=USD)        │
+  │        cached in-memory for 1 hour; falls back to           │
+  │        src/data/exchange-rates.json if unreachable          │
+  │     d. Compute CIF = declared_value + shipping + insurance  │
+  │     e. Convert CIF to destination country's threshold       │
+  │        currency using the live rates                        │
+  │     f. De minimis check → src/data/de-minimis.json         │
+  │        if CIF ≤ duty_threshold  → duty = 0                  │
+  │        if CIF ≤ tax_threshold   → tax  = 0                  │
+  │     g. duty_amount = CIF × duty_rate                        │
+  │     h. Look up tax rate → src/data/tax-rates.json           │
+  │        tax_amount = (CIF + duty) × tax_rate                 │
+  │     i. total = declared_value + shipping + insurance        │
+  │               + duty + tax                                  │
+  │     j. Return Result<CostBreakdown>  (never throws)         │
+  │                                                             │
+  │  6. Route handler assembles final JSON response             │
+  │     { breakdown, request_id, meta: { cached, time_ms } }   │
+  │     Stores in idempotency store if key was present          │
+  └─────────────────────────────────────────────────────────────┘
+        │
+        │  200 OK  (or 400 / 422 / 401)
+        ▼
+  [RapidAPI Gateway]  ← adds X-RateLimit-* headers from the plan
+        │
+        ▼
+  [Consumer]
+
+
+DATA SOURCES (all static JSON bundled in src/data/)
+─────────────────────────────────────────────────────
+  duty-rates.json      — duty % by destination country + HS chapter
+  de-minimis.json      — duty-free thresholds per country (currency + amount)
+  tax-rates.json       — import VAT/GST/sales-tax rates per country
+  hs-codes.json        — HS code index used for fuzzy search
+  exchange-rates.json  — static snapshot fallback (USD cross-rates)
+
+Live exchange rates are fetched from Frankfurter (free, no API key needed).
+
+
+KEY DESIGN DECISIONS
+─────────────────────
+  • No database — pure in-process calculation, sub-millisecond latency
+  • Result<T, E> pattern — service never throws; all errors are typed
+  • RFC 7807 errors — machine-readable error bodies everywhere
+  • RapidAPI gateway — zero infrastructure for auth, rate-limits, billing
+  • Idempotency store — in-memory Map (fine for single-instance; swap for
+    Redis if you run multiple instances behind a load balancer)
+
+
+────────────────────────────────────────────────────────────────────────────────
+PART 2 — WHAT YOU MUST DO MANUALLY BEFORE DEPLOYMENT
+────────────────────────────────────────────────────────────────────────────────
+
+STEP 1 — Choose a hosting platform
+────────────────────────────────────
+Option A: Cloudflare Workers (wrangler.toml already present)
+  - Free tier: 100,000 req/day, global edge, zero cold starts
+  - LIMITATION: in-memory idempotency store and rate-cache reset on each
+    Worker invocation (Workers are stateless per request). For idempotency
+    to work across requests you would need Cloudflare KV or Durable Objects.
+  - Best if: you want global low latency and can live with that limitation.
+
+Option B: Fly.io / Render / Railway (Node.js long-running process)
+  - In-memory state (idempotency store, exchange rate cache) persists
+    within the process lifetime → works correctly out of the box.
+  - Free/cheap tiers available on all three platforms.
+  - Best if: you want the simplest deployment with correct behaviour.
+
+RECOMMENDATION: Start with Render (free tier, zero config) or Fly.io.
+
+
+STEP 2 — Generate a Proxy Secret
+──────────────────────────────────
+This is a random string shared between RapidAPI and your server.
+Run this in your terminal to generate one:
+
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+Copy the output — you will paste it in two places (Step 3 and Step 4).
+
+
+STEP 3 — Deploy the origin server
+────────────────────────────────────
+
+--- Render (easiest) ---
+1. Go to https://render.com → New → Web Service
+2. Connect your GitHub repo (push this folder to GitHub first)
+3. Runtime: Node
+4. Build command:   npm install && npm run build
+5. Start command:   node dist/index.js
+6. Add environment variable:
+     RAPIDAPI_PROXY_SECRET = <the secret from Step 2>
+7. Deploy → note the public URL  (e.g. https://my-api.onrender.com)
+
+--- Fly.io ---
+1. Install flyctl: https://fly.io/docs/hands-on/install-flyctl/
+2. fly launch   (follow prompts, pick a region)
+3. fly secrets set RAPIDAPI_PROXY_SECRET=<the secret from Step 2>
+4. fly deploy
+5. Note the public URL  (e.g. https://my-api.fly.dev)
+
+--- Cloudflare Workers (if you chose Option A) ---
+1. npm install -g wrangler
+2. wrangler login
+3. wrangler secret put RAPIDAPI_PROXY_SECRET
+   (paste the secret when prompted)
+4. wrangler deploy
+5. Note the workers.dev URL
+
+
+STEP 4 — Create the RapidAPI listing
+──────────────────────────────────────
+1. Go to https://rapidapi.com/provider and create a Provider account.
+2. Click "Add New API" → name it "Landed Cost Calculator".
+3. Under "Configure API":
+   - Base URL: your deployed origin URL from Step 3
+     (e.g. https://my-api.onrender.com)
+   - Click "Define via spec file" → upload openapi.json from this repo
+4. Under "Security":
+   - Enable "Proxy Secret"
+   - Paste the same secret from Step 2 into the "Proxy Secret" field
+   - RapidAPI will send this as X-RapidAPI-Proxy-Secret on every request
+5. Under "Pricing":
+   - Create at least one plan (e.g. "Basic" free with 500 req/month)
+   - Add paid tiers if desired (RapidAPI handles Stripe billing for you)
+6. Click "Save & Publish" → submit for marketplace review
+
+
+STEP 5 — Smoke-test the published API
+────────────────────────────────────────
+Once listed, grab your own X-RapidAPI-Key from the RapidAPI dashboard
+and send a test request:
+
+  curl -X POST https://landed-cost-calculator.p.rapidapi.com/v1/landed-cost \
+    -H "Content-Type: application/json" \
+    -H "X-RapidAPI-Key: YOUR_OWN_KEY" \
+    -H "X-RapidAPI-Host: landed-cost-calculator.p.rapidapi.com" \
+    -d '{
+      "origin_country": "CN",
+      "destination_country": "US",
+      "hs_code": "6109.10",
+      "declared_value": 50,
+      "currency": "USD",
+      "shipping_cost": 10
+    }'
+
+Expected: 200 with de_minimis_applied: true (CIF $60 < US $800 threshold).
+
+
+────────────────────────────────────────────────────────────────────────────────
+PART 3 — QUICK REFERENCE CHECKLIST
+────────────────────────────────────────────────────────────────────────────────
+
+  [ ] Push code to GitHub
+  [ ] Generate RAPIDAPI_PROXY_SECRET  (random 32-byte hex string)
+  [ ] Deploy origin server to Render / Fly.io / Cloudflare Workers
+  [ ] Set RAPIDAPI_PROXY_SECRET env var on the deployed server
+  [ ] Create RapidAPI Provider account
+  [ ] Create API listing, set Base URL to your deployed origin URL
+  [ ] Upload openapi.json to the listing
+  [ ] Set same RAPIDAPI_PROXY_SECRET in RapidAPI's "Proxy Secret" field
+  [ ] Configure at least one pricing plan
+  [ ] Publish and smoke-test with your own RapidAPI key
+
+
+────────────────────────────────────────────────────────────────────────────────
+PART 4 — LOCAL DEVELOPMENT REFERENCE
+────────────────────────────────────────────────────────────────────────────────
+
+  npm run dev          # start dev server at http://localhost:3000
+  npm test             # run 71 unit + integration tests
+  npm run typecheck    # TypeScript strict-mode check
+  npm run generate-openapi  # rebuild openapi.json from Zod schemas
+
+  Auth in dev: leave RAPIDAPI_PROXY_SECRET unset → all requests pass through.
+  To test gateway auth locally:
+    export RAPIDAPI_PROXY_SECRET=mysecret
+    curl -H "X-RapidAPI-Proxy-Secret: mysecret" http://localhost:3000/v1/...
+
+================================================================================

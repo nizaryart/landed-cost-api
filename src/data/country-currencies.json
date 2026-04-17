@@ -1,0 +1,9 @@
+{
+  "_comment": "ISO 3166-1 alpha-2 country codes → ISO 4217 currency codes",
+  "US": "USD", "DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR", "NL": "EUR",
+  "BE": "EUR", "AT": "EUR", "IE": "EUR", "PT": "EUR", "FI": "EUR", "GR": "EUR",
+  "GB": "GBP", "CA": "CAD", "AU": "AUD", "JP": "JPY", "CN": "CNY", "IN": "INR",
+  "BR": "BRL", "MX": "MXN", "KR": "KRW", "SG": "SGD", "AE": "AED", "ZA": "ZAR",
+  "NG": "NGN", "CH": "CHF", "NZ": "NZD", "TH": "THB", "NO": "NOK", "IL": "ILS",
+  "EU": "EUR"
+}
